@@ -30,7 +30,7 @@ public struct UsageSnapshot: Equatable, Sendable {
     public var sevenDay: UsageWindow?
     public var sevenDayOpus: UsageWindow?
     public var sevenDaySonnet: UsageWindow?
-    /// Gemini only: each group's own windows. `fiveHour` and `sevenDay` are the most-used of these.
+    /// Gemini only: each group's own windows. `fiveHour` and `sevenDay` are the first group's.
     public var groups: [UsageGroup]
     public var fetchedAt: Date
 

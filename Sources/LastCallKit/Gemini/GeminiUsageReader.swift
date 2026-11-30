@@ -176,11 +176,11 @@ public actor GeminiUsageReader {
 
     // MARK: Decoding
 
-    /// A snapshot whose own 5-hour and weekly windows are the most-used of each across groups.
+    /// A snapshot whose own 5-hour and weekly windows are the first group's, the Gemini models.
     public static func snapshot(groups: [UsageGroup], fetchedAt: Date) -> UsageSnapshot {
         UsageSnapshot(
-            fiveHour: mostUsed(groups.compactMap(\.fiveHour)),
-            sevenDay: mostUsed(groups.compactMap(\.sevenDay)),
+            fiveHour: groups.first?.fiveHour,
+            sevenDay: groups.first?.sevenDay,
             groups: groups,
             fetchedAt: fetchedAt
         )
@@ -188,6 +188,8 @@ public actor GeminiUsageReader {
 
     /// Decodes a `RetrieveUserQuotaSummary` body. The `5h` bucket becomes the 5-hour window
     /// and `weekly` the weekly one; other buckets and groups with neither are dropped.
+    /// After the first group, groups that haven't been used are dropped too, so the
+    /// “Claude and GPT models” group appears only once one of those models has run.
     public static func groups(from data: Data) throws -> [UsageGroup] {
         let body: Body
         do {
@@ -195,7 +197,17 @@ public actor GeminiUsageReader {
         } catch {
             throw UsageError.unreadableResponse
         }
-        return (body.response?.groups ?? []).compactMap { raw -> UsageGroup? in
+        let groups = decodedGroups(body)
+        return groups.enumerated().filter { $0.offset == 0 || !isUnused($0.element) }.map(\.element)
+    }
+
+    /// No window has started and none shows usage.
+    static func isUnused(_ group: UsageGroup) -> Bool {
+        [group.fiveHour, group.sevenDay].compactMap { $0 }.allSatisfy { $0.resetsAt == nil && $0.utilization == 0 }
+    }
+
+    private static func decodedGroups(_ body: Body) -> [UsageGroup] {
+        (body.response?.groups ?? []).compactMap { raw -> UsageGroup? in
             var group = UsageGroup(name: raw.displayName ?? "Models")
             for bucket in raw.buckets ?? [] {
                 switch bucket.window {
@@ -205,14 +217,6 @@ public actor GeminiUsageReader {
                 }
             }
             return group.fiveHour == nil && group.sevenDay == nil ? nil : group
-        }
-    }
-
-    /// The highest utilization; on a tie, the first.
-    private static func mostUsed(_ windows: [UsageWindow]) -> UsageWindow? {
-        windows.reduce(nil) { best, window in
-            guard let best else { return window }
-            return window.utilization > best.utilization ? window : best
         }
     }
 

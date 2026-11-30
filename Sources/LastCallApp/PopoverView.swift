@@ -133,13 +133,7 @@ struct PopoverView: View {
         } else if let snapshot = model.snapshot {
             TimelineView(PopoverSchedule(live: isShown)) { timeline in
                 VStack(alignment: .leading, spacing: 16) {
-                    if snapshot.groups.count > 1 {
-                        ForEach(snapshot.groups, id: \.name) { group in
-                            GroupRows(group: group, now: timeline.date)
-                        }
-                    } else {
-                        windowRows(snapshot, now: timeline.date)
-                    }
+                    windowRows(snapshot, now: timeline.date)
                     if case .message(let text) = model.problem {
                         Text(text)
                             .font(.caption)
@@ -183,6 +177,15 @@ struct PopoverView: View {
         }
         if let sonnet = snapshot.sevenDaySonnet {
             UsageRow(title: "Sonnet This Week", window: sonnet, kind: .weekly, now: now, emptyText: "", compact: true)
+        }
+        // Gemini: the first group fills the rows above; the rest get small rows, like Opus and Sonnet.
+        ForEach(snapshot.groups.dropFirst(), id: \.name) { group in
+            if let session = group.fiveHour {
+                UsageRow(title: "\(group.shortName) Session", window: session, kind: .fiveHour, now: now, emptyText: "No active session", compact: true)
+            }
+            if let week = group.sevenDay {
+                UsageRow(title: "\(group.shortName) This Week", window: week, kind: .weekly, now: now, emptyText: "No usage yet", compact: true)
+            }
         }
     }
 
@@ -355,22 +358,10 @@ private struct UsageRow: View {
     }
 }
 
-/// One Gemini model group: its name, then its 5-hour and weekly rows.
-private struct GroupRows: View {
-    let group: UsageGroup
-    let now: Date
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(group.name)
-                .font(.headline)
-            if group.fiveHour != nil || group.sevenDay == nil {
-                UsageRow(title: "Current Session", window: group.fiveHour, kind: .fiveHour, now: now, emptyText: "No active session", compact: true)
-            }
-            if group.sevenDay != nil {
-                UsageRow(title: "This Week", window: group.sevenDay, kind: .weekly, now: now, emptyText: "No usage yet", compact: true)
-            }
-        }
+private extension UsageGroup {
+    /// “Claude and GPT models” → “Claude and GPT”.
+    var shortName: String {
+        name.replacingOccurrences(of: " models", with: "", options: .caseInsensitive)
     }
 }
 

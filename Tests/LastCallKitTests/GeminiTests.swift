@@ -100,16 +100,28 @@ import Testing
         #expect(groups.first?.sevenDay?.utilization == 50)
     }
 
+    @Test func hidesUnusedGroupsAfterTheFirst() throws {
+        let body = """
+        {"response":{"groups":[
+          {"displayName":"Gemini Models","buckets":[{"window":"weekly","remainingFraction":1},{"window":"5h","remainingFraction":1}]},
+          {"displayName":"Claude and GPT models","buckets":[{"window":"weekly","remainingFraction":1},{"window":"5h","remainingFraction":1}]},
+          {"displayName":"Started","buckets":[{"window":"5h","remainingFraction":1,"resetTime":"2026-11-30T17:34:18Z"}]}]}}
+        """
+        let groups = try GeminiUsageReader.groups(from: Data(body.utf8))
+        // The first group stays even unused; a group whose window has started stays at 0%.
+        #expect(groups.map(\.name) == ["Gemini Models", "Started"])
+    }
+
     @Test func unreadableBodyThrows() {
         #expect(throws: UsageError.unreadableResponse) { try GeminiUsageReader.groups(from: Data("not json".utf8)) }
     }
 
-    @Test func snapshotTakesTheMostUsedWindowOfEach() throws {
+    @Test func snapshotTakesTheFirstGroupsWindows() throws {
         let groups = try GeminiUsageReader.groups(from: Data(proBody.utf8))
         let snapshot = GeminiUsageReader.snapshot(groups: groups, fetchedAt: now)
         #expect(abs(snapshot.fiveHour!.utilization - 75) < 0.001)
-        // The third-party weekly window (50%) is above Gemini's (20%).
-        #expect(snapshot.sevenDay?.utilization == 50)
+        // Gemini's weekly window (20%), though the third-party one (50%) is higher.
+        #expect(abs(snapshot.sevenDay!.utilization - 20) < 0.001)
         #expect(snapshot.groups == groups)
     }
 
@@ -170,7 +182,7 @@ import Testing
             "Claude and GPT models · Gemini",
             "Gemini Models · Antigravity"
         ])
-        #expect(snapshot.sevenDay?.utilization == 50)
+        #expect(abs(snapshot.sevenDay!.utilization - 20) < 0.001)
     }
 
     @Test func serverErrorThrowsWhenNothingAnswers() async throws {

@@ -24,7 +24,7 @@ Last Call reads the newest `rate_limits` record from the Codex session logs in `
 
 Gemini.app and Antigravity.app each run a local agent server that writes its process ID, port and CSRF token to a file in `~/.gemini/antigravity/daemon`. Last Call reads those files, skips any whose process has quit, and posts `RetrieveUserQuotaSummary` to each running server at `http://127.0.0.1:<port>`. Nothing is sent off your Mac, and Last Call reads no Google sign-in.
 
-The response lists model groups (for example “Gemini Models” and “Claude and GPT models”), each with a 5-hour and a weekly limit, or only a weekly limit on the free tier. The popover shows every group. The menu bar item and notifications use the most-used group in each window. When Gemini.app and Antigravity.app are signed in to different accounts, each group's name ends with the app it came from, for example “Gemini Models · Antigravity”.
+The response lists model groups (for example “Gemini Models” and “Claude and GPT models”), each with a 5-hour and a weekly limit, or only a weekly limit on the free tier. The popover shows the Gemini models group in the same rows as Claude and Codex, and any other group in smaller rows below, like Claude’s Opus and Sonnet rows. Other groups appear only once you’ve used one of their models. The menu bar item and notifications use the Gemini models group. When Gemini.app and Antigravity.app are signed in to different accounts, each group's name ends with the app it came from, for example “Gemini Models · Antigravity”.
 
 Last Call checks every 2 minutes, when the popover opens and the data is more than 30 seconds old, and after the Mac wakes. While neither app is open, the popover shows the last numbers dimmed.
 
