@@ -61,12 +61,19 @@ public enum UsageFormat {
         return "As of your last Codex request, \(countdown(age, locale: locale)) ago"
     }
 
-    /// “Session 42%, resets 3:40 PM. Week 18%, resets Thu 9:00 AM.”
+    /// “Session 42%, resets 3:40 PM. Week 18%, resets Thu 9:00 AM.” With groups, one line per
+    /// group: “Gemini Models: Session 42%, resets 3:40 PM. Week 18%, resets Thu 9:00 AM.”
     public static func summary(
         _ snapshot: UsageSnapshot,
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> String {
+        if !snapshot.groups.isEmpty {
+            return snapshot.groups.map { group in
+                let windows = UsageSnapshot(fiveHour: group.fiveHour, sevenDay: group.sevenDay, fetchedAt: snapshot.fetchedAt)
+                return "\(group.name): " + summary(windows, locale: locale, timeZone: timeZone)
+            }.joined(separator: "\n")
+        }
         var sentences: [String] = []
         if let window = snapshot.fiveHour {
             var text = "Session \(percent(window.utilization))%"

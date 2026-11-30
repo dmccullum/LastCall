@@ -7,6 +7,7 @@ struct LastCallApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(SettingsKey.showClaude) private var showClaude = true
     @AppStorage(SettingsKey.showCodex) private var showCodex = false
+    @AppStorage(SettingsKey.showGemini) private var showGemini = false
     @AppStorage(SettingsKey.menuBarItems) private var menuBarItems: MenuBarItems = .combined
     @AppStorage(SettingsKey.selectedService) private var selectedService: Service = .claude
 
@@ -14,7 +15,10 @@ struct LastCallApp: App {
         SettingsMigration.run()
         UsageModel.claude.followSettings()
         UsageModel.codex.followSettings()
+        UsageModel.gemini.followSettings()
     }
+
+    private var enabled: [Service] { Service.enabled(claude: showClaude, codex: showCodex, gemini: showGemini) }
 
     /// Combined mode: the only item, showing the selected service. Separate mode: the Claude item.
     private var firstItem: MenuBarItem { menuBarItems == .combined ? .combined : .service(.claude) }
@@ -30,11 +34,18 @@ struct LastCallApp: App {
             AboutCommands(appName: "Last Call")
         }
 
-        // Exists only in separate mode.
-        MenuBarExtra(isInserted: codexItemInserted) {
+        // These exist only in separate mode.
+        MenuBarExtra(isInserted: separateItemInserted(.codex)) {
             PopoverView(item: .service(.codex))
         } label: {
             MenuBarItemLabel(item: .service(.codex))
+        }
+        .menuBarExtraStyle(.window)
+
+        MenuBarExtra(isInserted: separateItemInserted(.gemini)) {
+            PopoverView(item: .service(.gemini))
+        } label: {
+            MenuBarItemLabel(item: .service(.gemini))
         }
         .menuBarExtraStyle(.window)
 
@@ -60,28 +71,30 @@ extension LastCallApp {
                 // Dragging an item out of the menu bar turns its service off.
                 guard !inserted else { return }
                 switch menuBarItems {
-                case .combined: turnOff(Service.shown(selected: selectedService, claudeOn: showClaude, codexOn: showCodex))
+                case .combined: turnOff(Service.shown(selected: selectedService, enabled: enabled))
                 case .separate: turnOff(.claude)
                 }
             }
         )
     }
 
-    private var codexItemInserted: Binding<Bool> {
+    private func separateItemInserted(_ service: Service) -> Binding<Bool> {
         Binding(
-            get: { menuBarItems == .separate && showCodex },
+            get: { menuBarItems == .separate && enabled.contains(service) },
             set: { inserted in
                 guard !inserted, menuBarItems == .separate else { return }
-                turnOff(.codex)
+                turnOff(service)
             }
         )
     }
 
     /// Leaves at least one service on.
     private func turnOff(_ service: Service) {
+        guard enabled.count > 1 else { return }
         switch service {
-        case .claude: if showCodex { showClaude = false }
-        case .codex: if showClaude { showCodex = false }
+        case .claude: showClaude = false
+        case .codex: showCodex = false
+        case .gemini: showGemini = false
         }
     }
 }

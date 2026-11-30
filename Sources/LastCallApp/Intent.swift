@@ -22,6 +22,17 @@ struct GetCodexUsageIntent: AppIntent {
     }
 }
 
+struct GetGeminiUsageIntent: AppIntent {
+    static let title: LocalizedStringResource = "Get Gemini Usage"
+    static let description = IntentDescription("Returns the Gemini session and weekly usage for each model group, with their reset times.")
+    static let openAppWhenRun = false
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let text = await UsageModel.gemini.summaryText()
+        return .result(value: text, dialog: IntentDialog(stringLiteral: text))
+    }
+}
+
 struct LastCallShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
@@ -41,6 +52,15 @@ struct LastCallShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Get Codex Usage",
             systemImageName: "gauge.with.dots.needle.67percent"
+        )
+        AppShortcut(
+            intent: GetGeminiUsageIntent(),
+            phrases: [
+                "Get Gemini usage in \(.applicationName)",
+                "Check Gemini limits in \(.applicationName)"
+            ],
+            shortTitle: "Get Gemini Usage",
+            systemImageName: "gauge.with.dots.needle.50percent"
         )
     }
 }

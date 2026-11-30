@@ -35,7 +35,11 @@ public enum AlertPlanner {
     ) -> [UsageAlert] {
         var result: [UsageAlert] = []
         // Claude’s keys stay unprefixed so alerts that already fired aren’t sent again.
-        let prefix = service == "codex" ? "cx-" : ""
+        let prefix = switch service {
+        case "codex": "cx-"
+        case "gemini": "gm-"
+        default: ""
+        }
 
         if let session = current.fiveHour,
            let threshold = highestReached(settings.sessionThresholds, current: session, previous: previous?.fiveHour) {

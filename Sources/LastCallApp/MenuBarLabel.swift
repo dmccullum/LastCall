@@ -7,25 +7,47 @@ struct MenuBarItemLabel: View {
     @AppStorage(SettingsKey.selectedService) private var selected: Service = .claude
     @AppStorage(SettingsKey.showClaude) private var showClaude = true
     @AppStorage(SettingsKey.showCodex) private var showCodex = false
+    @AppStorage(SettingsKey.showGemini) private var showGemini = false
     @AppStorage(SettingsKey.menuBarStyle) private var claudeStyle: MenuBarStyle = .capsules
     @AppStorage(SettingsKey.codexMenuBarStyle) private var codexStyle: MenuBarStyle = .rings
+    @AppStorage(SettingsKey.geminiMenuBarStyle) private var geminiStyle: MenuBarStyle = .ring
     @AppStorage(SettingsKey.claudeLabel) private var claudeLabel = "A"
     @AppStorage(SettingsKey.codexLabel) private var codexLabel = "O"
+    @AppStorage(SettingsKey.geminiLabel) private var geminiLabel = "G"
     @AppStorage(SettingsKey.letterInsideRings) private var letterInside = true
+
+    private var enabled: [Service] { Service.enabled(claude: showClaude, codex: showCodex, gemini: showGemini) }
 
     private var service: Service {
         switch item {
         case .service(let service): service
-        case .combined: Service.shown(selected: selected, claudeOn: showClaude, codexOn: showCodex)
+        case .combined: Service.shown(selected: selected, enabled: enabled)
+        }
+    }
+
+    private var style: MenuBarStyle {
+        switch service {
+        case .claude: claudeStyle
+        case .codex: codexStyle
+        case .gemini: geminiStyle
+        }
+    }
+
+    /// A for Anthropic, O for OpenAI, G for Google by default.
+    private var letter: String {
+        switch service {
+        case .claude: claudeLabel
+        case .codex: codexLabel
+        case .gemini: geminiLabel
         }
     }
 
     var body: some View {
         MenuBarLabel(
             model: .model(for: service),
-            style: service == .claude ? claudeStyle : codexStyle,
-            // With both services on, a letter tells them apart: A for Anthropic, O for OpenAI by default.
-            badge: showClaude && showCodex ? (service == .claude ? claudeLabel : codexLabel) : nil,
+            style: style,
+            // With more than one service on, a letter tells them apart.
+            badge: enabled.count > 1 ? letter : nil,
             badgeInsideRings: letterInside
         )
     }
@@ -61,7 +83,11 @@ struct MenuBarLabel: View {
         case let (nil, weekly?): return "\(name) weekly \(weekly) percent"
         default:
             guard model.problem == .signedOut else { return "\(name) usage" }
-            return model.service == .codex ? "Codex usage, no data" : "Claude usage, signed out"
+            switch model.service {
+            case .claude: return "Claude usage, signed out"
+            case .codex: return "Codex usage, no data"
+            case .gemini: return "Gemini usage, no data"
+            }
         }
     }
 

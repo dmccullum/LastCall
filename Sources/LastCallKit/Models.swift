@@ -12,11 +12,26 @@ public struct UsageWindow: Equatable, Sendable {
     }
 }
 
+/// Models that share a 5-hour and a weekly limit, e.g. Gemini's “Claude and GPT models”.
+public struct UsageGroup: Equatable, Sendable {
+    public var name: String
+    public var fiveHour: UsageWindow?
+    public var sevenDay: UsageWindow?
+
+    public init(name: String, fiveHour: UsageWindow? = nil, sevenDay: UsageWindow? = nil) {
+        self.name = name
+        self.fiveHour = fiveHour
+        self.sevenDay = sevenDay
+    }
+}
+
 public struct UsageSnapshot: Equatable, Sendable {
     public var fiveHour: UsageWindow?
     public var sevenDay: UsageWindow?
     public var sevenDayOpus: UsageWindow?
     public var sevenDaySonnet: UsageWindow?
+    /// Gemini only: each group's own windows. `fiveHour` and `sevenDay` are the most-used of these.
+    public var groups: [UsageGroup]
     public var fetchedAt: Date
 
     public init(
@@ -24,12 +39,14 @@ public struct UsageSnapshot: Equatable, Sendable {
         sevenDay: UsageWindow? = nil,
         sevenDayOpus: UsageWindow? = nil,
         sevenDaySonnet: UsageWindow? = nil,
+        groups: [UsageGroup] = [],
         fetchedAt: Date
     ) {
         self.fiveHour = fiveHour
         self.sevenDay = sevenDay
         self.sevenDayOpus = sevenDayOpus
         self.sevenDaySonnet = sevenDaySonnet
+        self.groups = groups
         self.fetchedAt = fetchedAt
     }
 

@@ -4,16 +4,18 @@ import LastCallKit
 import Observation
 
 /// One per service: `UsageModel.claude` polls the usage endpoint, `UsageModel.codex`
-/// reads Codex’s session logs.
+/// reads Codex’s session logs, `UsageModel.gemini` asks the local Gemini and Antigravity servers.
 @Observable
 final class UsageModel {
     static let claude = UsageModel(service: .claude)
     static let codex = UsageModel(service: .codex)
+    static let gemini = UsageModel(service: .gemini)
 
     static func model(for service: Service) -> UsageModel {
         switch service {
         case .claude: claude
         case .codex: codex
+        case .gemini: gemini
         }
     }
 
@@ -41,6 +43,7 @@ final class UsageModel {
     @ObservationIgnored private lazy var usageService = UsageService()
     @ObservationIgnored private lazy var scanner = TranscriptScanner()
     @ObservationIgnored private let codexReader = CodexUsageReader()
+    @ObservationIgnored private let geminiReader = GeminiUsageReader()
     @ObservationIgnored private var isScanning = false
     @ObservationIgnored private var lastAttempt: Date?
     @ObservationIgnored private var interval: TimeInterval = UsageModel.baseInterval
@@ -52,6 +55,16 @@ final class UsageModel {
     static let signedOutInterval: TimeInterval = 60
     static let maxInterval: TimeInterval = 1800
     static let codexInterval: TimeInterval = 60
+    static let geminiInterval: TimeInterval = 120
+
+    /// How old the numbers may be when the popover opens before it asks again.
+    var popoverStaleness: TimeInterval {
+        switch service {
+        case .claude: 60
+        case .codex: 10
+        case .gemini: 30
+        }
+    }
 
     /// “Plus plan”, from the plan type Codex recorded.
     var planText: String? { plan.map { "\($0.capitalized) plan" } }
@@ -108,6 +121,7 @@ final class UsageModel {
 
     private func nextDelay() -> TimeInterval {
         if service == .codex { return Self.codexInterval }
+        if service == .gemini { return Self.geminiInterval }
         let base = problem == .signedOut ? Self.signedOutInterval : interval
         let jitter = problem == .signedOut ? 0 : Double.random(in: -15...15)
         return max(30, base + jitter)
@@ -127,6 +141,33 @@ final class UsageModel {
         switch service {
         case .claude: await refreshClaude()
         case .codex: await refreshCodex()
+        case .gemini: await refreshGemini()
+        }
+    }
+
+    private func refreshGemini() async {
+        do {
+            guard let fresh = try await geminiReader.read() else {
+                // Neither app is running. Keep the last numbers, dimmed, when there are any.
+                problem = snapshot == nil
+                    ? .signedOut
+                    : .message("Gemini and Antigravity are closed. These numbers are from when one was last open.")
+                return
+            }
+            let previous = snapshot
+            snapshot = fresh
+            lastUpdated = fresh.fetchedAt
+            problem = nil
+            AlertCenter.shared.evaluate(service: .gemini, previous: previous, current: fresh)
+        } catch let error as UsageError {
+            switch error {
+            case .server(let status):
+                problem = .message("Gemini returned an error (\(status)). Last Call will retry in 2 minutes.")
+            default:
+                problem = .message("Couldn’t read Gemini’s response. Last Call will retry in 2 minutes.")
+            }
+        } catch {
+            problem = .message("Couldn’t reach Gemini. Last Call will retry in 2 minutes.")
         }
     }
 
@@ -211,8 +252,11 @@ final class UsageModel {
 
     /// The sentence the App Intent returns.
     func summaryText() async -> String {
-        await refreshIfStale(after: service == .codex ? 10 : 60)
+        await refreshIfStale(after: popoverStaleness)
         if let snapshot { return UsageFormat.summary(snapshot) }
+        if service == .gemini {
+            return problem == .signedOut ? "Open Gemini or Antigravity to see your Gemini limits." : "Gemini usage isn’t available right now."
+        }
         if service == .codex {
             return problem == .signedOut ? "No Codex usage found. Send a request in Codex first." : "Codex usage isn’t available right now."
         }

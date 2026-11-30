@@ -29,11 +29,19 @@ enum SettingsKey {
     static let codexWeeklyThresholds = "codexWeeklyThresholds"
     static let notifyCodexSessionReset = "notifyCodexSessionReset"
     static let notifyCodexWeeklyReset = "notifyCodexWeeklyReset"
+    static let showGemini = "showGemini"
+    static let geminiMenuBarStyle = "geminiMenuBarStyle"
+    static let geminiLabel = "geminiLabel"
+    static let geminiSessionThresholds = "geminiSessionThresholds"
+    static let geminiWeeklyThresholds = "geminiWeeklyThresholds"
+    static let notifyGeminiSessionReset = "notifyGeminiSessionReset"
+    static let notifyGeminiWeeklyReset = "notifyGeminiWeeklyReset"
 }
 
 enum Service: String, CaseIterable, Identifiable {
     case claude
     case codex
+    case gemini
 
     var id: String { rawValue }
 
@@ -41,16 +49,24 @@ enum Service: String, CaseIterable, Identifiable {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
+        case .gemini: "Gemini"
+        }
+    }
+
+    /// The services that are on, in `allCases` order.
+    static func enabled(claude: Bool, codex: Bool, gemini: Bool) -> [Service] {
+        allCases.filter { service in
+            switch service {
+            case .claude: claude
+            case .codex: codex
+            case .gemini: gemini
+            }
         }
     }
 
     /// The service a combined menu bar item and popover show: `selected`, unless it is off.
-    static func shown(selected: Service, claudeOn: Bool, codexOn: Bool) -> Service {
-        switch (claudeOn, codexOn) {
-        case (true, false): .claude
-        case (false, true): .codex
-        default: selected
-        }
+    static func shown(selected: Service, enabled: [Service]) -> Service {
+        enabled.contains(selected) ? selected : (enabled.first ?? selected)
     }
 }
 
@@ -67,15 +83,79 @@ struct ServiceSettings {
 
     init(_ service: Service) { self.service = service }
 
-    var enabledKey: String { service == .claude ? SettingsKey.showClaude : SettingsKey.showCodex }
-    var styleKey: String { service == .claude ? SettingsKey.menuBarStyle : SettingsKey.codexMenuBarStyle }
-    var sessionThresholdsKey: String { service == .claude ? SettingsKey.sessionThresholds : SettingsKey.codexSessionThresholds }
-    var weeklyThresholdsKey: String { service == .claude ? SettingsKey.weeklyThresholds : SettingsKey.codexWeeklyThresholds }
-    var sessionResetKey: String { service == .claude ? SettingsKey.notifySessionReset : SettingsKey.notifyCodexSessionReset }
-    var weeklyResetKey: String { service == .claude ? SettingsKey.notifyWeeklyReset : SettingsKey.notifyCodexWeeklyReset }
+    var enabledKey: String {
+        switch service {
+        case .claude: SettingsKey.showClaude
+        case .codex: SettingsKey.showCodex
+        case .gemini: SettingsKey.showGemini
+        }
+    }
 
-    /// Different defaults give the two separate menu bar items different silhouettes.
-    var defaultStyle: MenuBarStyle { service == .claude ? .capsules : .rings }
+    var styleKey: String {
+        switch service {
+        case .claude: SettingsKey.menuBarStyle
+        case .codex: SettingsKey.codexMenuBarStyle
+        case .gemini: SettingsKey.geminiMenuBarStyle
+        }
+    }
+
+    var labelKey: String {
+        switch service {
+        case .claude: SettingsKey.claudeLabel
+        case .codex: SettingsKey.codexLabel
+        case .gemini: SettingsKey.geminiLabel
+        }
+    }
+
+    var sessionThresholdsKey: String {
+        switch service {
+        case .claude: SettingsKey.sessionThresholds
+        case .codex: SettingsKey.codexSessionThresholds
+        case .gemini: SettingsKey.geminiSessionThresholds
+        }
+    }
+
+    var weeklyThresholdsKey: String {
+        switch service {
+        case .claude: SettingsKey.weeklyThresholds
+        case .codex: SettingsKey.codexWeeklyThresholds
+        case .gemini: SettingsKey.geminiWeeklyThresholds
+        }
+    }
+
+    var sessionResetKey: String {
+        switch service {
+        case .claude: SettingsKey.notifySessionReset
+        case .codex: SettingsKey.notifyCodexSessionReset
+        case .gemini: SettingsKey.notifyGeminiSessionReset
+        }
+    }
+
+    var weeklyResetKey: String {
+        switch service {
+        case .claude: SettingsKey.notifyWeeklyReset
+        case .codex: SettingsKey.notifyCodexWeeklyReset
+        case .gemini: SettingsKey.notifyGeminiWeeklyReset
+        }
+    }
+
+    /// Different defaults give separate menu bar items different silhouettes.
+    var defaultStyle: MenuBarStyle {
+        switch service {
+        case .claude: .capsules
+        case .codex: .rings
+        case .gemini: .ring
+        }
+    }
+
+    /// A for Anthropic, O for OpenAI, G for Google.
+    var defaultLabel: String {
+        switch service {
+        case .claude: "A"
+        case .codex: "O"
+        case .gemini: "G"
+        }
+    }
 
     /// The `service` string `AlertPlanner` uses for its key prefix.
     var plannerName: String { service.rawValue }
@@ -86,6 +166,10 @@ struct ServiceSettings {
 
     func style(_ defaults: UserDefaults = .standard) -> MenuBarStyle {
         defaults.string(forKey: styleKey).flatMap(MenuBarStyle.init(rawValue:)) ?? defaultStyle
+    }
+
+    func label(_ defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: labelKey) ?? defaultLabel
     }
 
     func alertSettings(_ defaults: UserDefaults = .standard) -> AlertSettings {
@@ -137,6 +221,11 @@ enum SettingsMigration {
         if defaults.object(forKey: SettingsKey.showCodex) == nil {
             let sessions = CodexUsageReader.defaultHome.appending(path: "sessions", directoryHint: .isDirectory)
             defaults.set(FileManager.default.fileExists(atPath: sessions.path), forKey: SettingsKey.showCodex)
+        }
+        // Gemini is on from the start only when Gemini.app or Antigravity.app has run on this Mac.
+        if defaults.object(forKey: SettingsKey.showGemini) == nil {
+            let home = GeminiUsageReader.defaultHome.appending(path: "daemon", directoryHint: .isDirectory)
+            defaults.set(FileManager.default.fileExists(atPath: home.path), forKey: SettingsKey.showGemini)
         }
     }
 }

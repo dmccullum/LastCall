@@ -7,11 +7,14 @@ import UserNotifications
 struct SettingsView: View {
     @AppStorage(SettingsKey.menuBarStyle) private var claudeStyle: MenuBarStyle = .capsules
     @AppStorage(SettingsKey.codexMenuBarStyle) private var codexStyle: MenuBarStyle = .rings
+    @AppStorage(SettingsKey.geminiMenuBarStyle) private var geminiStyle: MenuBarStyle = .ring
     @AppStorage(SettingsKey.claudeLabel) private var claudeLabel = "A"
     @AppStorage(SettingsKey.codexLabel) private var codexLabel = "O"
+    @AppStorage(SettingsKey.geminiLabel) private var geminiLabel = "G"
     @AppStorage(SettingsKey.letterInsideRings) private var letterInsideRings = true
     @AppStorage(SettingsKey.showClaude) private var showClaude = true
     @AppStorage(SettingsKey.showCodex) private var showCodex = false
+    @AppStorage(SettingsKey.showGemini) private var showGemini = false
     @AppStorage(SettingsKey.menuBarItems) private var menuBarItems: MenuBarItems = .combined
     @AppStorage(SettingsKey.selectedService) private var selectedService: Service = .claude
     @AppStorage(SettingsKey.menuBarDisplay) private var display: MenuBarDisplay = .session
@@ -29,32 +32,61 @@ struct SettingsView: View {
         }
     }
 
-    private var bothOn: Bool { showClaude && showCodex }
+    private var enabled: [Service] { Service.enabled(claude: showClaude, codex: showCodex, gemini: showGemini) }
+
+    private var severalOn: Bool { enabled.count > 1 }
 
     /// The service the single Style row describes.
     private var shownService: Service {
-        Service.shown(selected: selectedService, claudeOn: showClaude, codexOn: showCodex)
+        Service.shown(selected: selectedService, enabled: enabled)
     }
 
-    /// The single Style row sets the style of the service shown; in combined mode with both
-    /// on it sets both, so switching services doesn’t change the silhouette.
+    private func styleBinding(_ service: Service) -> Binding<MenuBarStyle> {
+        switch service {
+        case .claude: $claudeStyle
+        case .codex: $codexStyle
+        case .gemini: $geminiStyle
+        }
+    }
+
+    private func labelBinding(_ service: Service) -> Binding<String> {
+        switch service {
+        case .claude: $claudeLabel
+        case .codex: $codexLabel
+        case .gemini: $geminiLabel
+        }
+    }
+
+    private func enabledBinding(_ service: Service) -> Binding<Bool> {
+        switch service {
+        case .claude: $showClaude
+        case .codex: $showCodex
+        case .gemini: $showGemini
+        }
+    }
+
+    /// The single Style row sets the style of the service shown; with several on, it sets
+    /// all of them, so switching services doesn’t change the silhouette.
     private var sharedStyle: Binding<MenuBarStyle> {
         Binding(
-            get: { shownService == .claude ? claudeStyle : codexStyle },
+            get: { styleBinding(shownService).wrappedValue },
             set: { newValue in
-                if bothOn {
-                    claudeStyle = newValue
-                    codexStyle = newValue
-                } else if shownService == .claude {
-                    claudeStyle = newValue
-                } else {
-                    codexStyle = newValue
+                for service in severalOn ? Service.allCases : [shownService] {
+                    styleBinding(service).wrappedValue = newValue
                 }
             }
         )
     }
 
-    private var showsSeparateStyles: Bool { bothOn && menuBarItems == .separate }
+    private var showsSeparateStyles: Bool { severalOn && menuBarItems == .separate }
+
+    private func serviceDetail(_ service: Service) -> String {
+        switch service {
+        case .claude: "Reads Claude Code’s sign-in."
+        case .codex: "Reads ~/.codex/sessions. No sign-in needed."
+        case .gemini: "Asks the Gemini app and Antigravity while either is open. No sign-in needed."
+        }
+    }
 
     private var general: some View {
         Form {
@@ -67,40 +99,40 @@ struct SettingsView: View {
                 }
             }
             Section("Services") {
-                Toggle(isOn: $showClaude) {
-                    Text("Claude")
-                    Text("Reads Claude Code’s sign-in.")
+                ForEach(Service.allCases) { service in
+                    Toggle(isOn: enabledBinding(service)) {
+                        Text(service.title)
+                        Text(serviceDetail(service))
+                    }
+                    // At least one service stays on.
+                    .disabled(enabled == [service])
                 }
-                .disabled(showClaude && !showCodex)
-                Toggle(isOn: $showCodex) {
-                    Text("Codex")
-                    Text("Reads ~/.codex/sessions. No sign-in needed.")
-                }
-                .disabled(showCodex && !showClaude)
             }
             Section("Menu Bar") {
-                if bothOn {
+                if severalOn {
                     Picker("Items", selection: $menuBarItems) {
                         ForEach(MenuBarItems.allCases) { Text($0.title).tag($0) }
                     }
                 }
                 if showsSeparateStyles {
-                    StyleRow(title: "Claude Style", style: $claudeStyle, showPace: showPace)
-                    StyleRow(title: "Codex Style", style: $codexStyle, showPace: showPace)
+                    ForEach(enabled) { service in
+                        StyleRow(title: "\(service.title) Style", style: styleBinding(service), showPace: showPace)
+                    }
                 } else {
                     StyleRow(title: "Style", style: sharedStyle, showPace: showPace)
                 }
-                if bothOn {
+                if severalOn {
                     LabeledContent {
                         HStack(spacing: 12) {
-                            LetterField(title: "Claude", text: $claudeLabel)
-                            LetterField(title: "Codex", text: $codexLabel)
+                            ForEach(enabled) { service in
+                                LetterField(title: service.title, text: labelBinding(service))
+                            }
                         }
                     } label: {
                         Text("Letters")
                         Text("Tell the services apart in the menu bar.")
                     }
-                    if claudeStyle.holdsLetter || codexStyle.holdsLetter {
+                    if enabled.contains(where: { styleBinding($0).wrappedValue.holdsLetter }) {
                         Toggle("Put Letters Inside Rings", isOn: $letterInsideRings)
                     }
                 }
@@ -242,16 +274,17 @@ private struct StyleTile: View {
     }
 }
 
-/// Picks which service’s notifications to edit when both are on.
+/// Picks which service’s notifications to edit when more than one is on.
 private struct NotificationsTab: View {
     @AppStorage(SettingsKey.showClaude) private var showClaude = true
     @AppStorage(SettingsKey.showCodex) private var showCodex = false
+    @AppStorage(SettingsKey.showGemini) private var showGemini = false
     @State private var chosen: Service = .claude
 
     var body: some View {
-        let both = showClaude && showCodex
-        let service = Service.shown(selected: chosen, claudeOn: showClaude, codexOn: showCodex)
-        NotificationsSettings(service: service, selection: both ? $chosen : nil)
+        let enabled = Service.enabled(claude: showClaude, codex: showCodex, gemini: showGemini)
+        let service = Service.shown(selected: chosen, enabled: enabled)
+        NotificationsSettings(service: service, enabled: enabled, selection: enabled.count > 1 ? $chosen : nil)
             .id(service)
             .transaction { $0.animation = nil }
     }
@@ -259,7 +292,8 @@ private struct NotificationsTab: View {
 
 private struct NotificationsSettings: View {
     let service: Service
-    /// Set when both services are on, to show the Claude / Codex picker.
+    let enabled: [Service]
+    /// Set when more than one service is on, to show the service picker.
     let selection: Binding<Service>?
 
     @AppStorage private var sessionText: String
@@ -269,9 +303,10 @@ private struct NotificationsSettings: View {
 
     @State private var notificationStatus: UNAuthorizationStatus?
 
-    init(service: Service, selection: Binding<Service>?) {
+    init(service: Service, enabled: [Service], selection: Binding<Service>?) {
         let keys = ServiceSettings(service)
         self.service = service
+        self.enabled = enabled
         self.selection = selection
         _sessionText = AppStorage(wrappedValue: "", keys.sessionThresholdsKey)
         _weeklyText = AppStorage(wrappedValue: "", keys.weeklyThresholdsKey)
@@ -296,7 +331,7 @@ private struct NotificationsSettings: View {
             if let selection {
                 Section {
                     Picker("Service", selection: selection) {
-                        ForEach(Service.allCases) { Text($0.title).tag($0) }
+                        ForEach(enabled) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()

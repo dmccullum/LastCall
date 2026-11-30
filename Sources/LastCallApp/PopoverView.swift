@@ -11,19 +11,22 @@ struct PopoverView: View {
     @AppStorage(SettingsKey.selectedService) private var selectedService: Service = .claude
     @AppStorage(SettingsKey.showClaude) private var showClaude = true
     @AppStorage(SettingsKey.showCodex) private var showCodex = false
+    @AppStorage(SettingsKey.showGemini) private var showGemini = false
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
 
     private var service: Service {
         switch item {
         case .service(let service): service
-        case .combined: Service.shown(selected: selectedService, claudeOn: showClaude, codexOn: showCodex)
+        case .combined: Service.shown(selected: selectedService, enabled: enabled)
         }
     }
 
+    private var enabled: [Service] { Service.enabled(claude: showClaude, codex: showCodex, gemini: showGemini) }
+
     private var model: UsageModel { .model(for: service) }
 
-    private var showsPicker: Bool { item == .combined && showClaude && showCodex }
+    private var showsPicker: Bool { item == .combined && enabled.count > 1 }
 
     /// Codex numbers are only as fresh as the last Codex request, so its footer always shows.
     private var showsFooter: Bool {
@@ -76,7 +79,7 @@ struct PopoverView: View {
         isShown = true
         let model = model
         Task {
-            await model.refreshIfStale(after: model.service == .codex ? 10 : 60)
+            await model.refreshIfStale(after: model.popoverStaleness)
             await model.scanCosts()
         }
     }
@@ -85,20 +88,20 @@ struct PopoverView: View {
 
     private var servicePicker: some View {
         Picker("Service", selection: $selectedService) {
-            ForEach(Service.allCases) { Text($0.title).tag($0) }
+            ForEach(enabled) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
     }
 
-    /// ⌘1 and ⌘2 pick Claude and Codex while the popover is open.
+    /// ⌘1, ⌘2 and ⌘3 pick the services in picker order while the popover is open.
     @ViewBuilder private var shortcuts: some View {
         if showsPicker {
             ZStack {
-                Button("Show Claude") { selectedService = .claude }
-                    .keyboardShortcut("1", modifiers: .command)
-                Button("Show Codex") { selectedService = .codex }
-                    .keyboardShortcut("2", modifiers: .command)
+                ForEach(Array(enabled.enumerated()), id: \.element) { index, service in
+                    Button("Show \(service.title)") { selectedService = service }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                }
             }
             .frame(width: 0, height: 0)
             .opacity(0)
@@ -122,31 +125,20 @@ struct PopoverView: View {
 
     @ViewBuilder private var content: some View {
         if model.problem == .signedOut {
-            if service == .codex { noCodexData } else { signedOut }
+            switch service {
+            case .claude: signedOut
+            case .codex: noCodexData
+            case .gemini: noGeminiData
+            }
         } else if let snapshot = model.snapshot {
             TimelineView(PopoverSchedule(live: isShown)) { timeline in
                 VStack(alignment: .leading, spacing: 16) {
-                    UsageRow(
-                        title: "Current Session",
-                        window: snapshot.fiveHour,
-                        kind: .fiveHour,
-                        now: timeline.date,
-                        emptyText: "No active session",
-                        cost: showAPIEquivalent ? model.sessionCost : nil
-                    )
-                    UsageRow(
-                        title: "This Week",
-                        window: snapshot.sevenDay,
-                        kind: .weekly,
-                        now: timeline.date,
-                        emptyText: "No usage yet",
-                        cost: showAPIEquivalent ? model.weeklyCost : nil
-                    )
-                    if let opus = snapshot.sevenDayOpus {
-                        UsageRow(title: "Opus This Week", window: opus, kind: .weekly, now: timeline.date, emptyText: "", compact: true)
-                    }
-                    if let sonnet = snapshot.sevenDaySonnet {
-                        UsageRow(title: "Sonnet This Week", window: sonnet, kind: .weekly, now: timeline.date, emptyText: "", compact: true)
+                    if snapshot.groups.count > 1 {
+                        ForEach(snapshot.groups, id: \.name) { group in
+                            GroupRows(group: group, now: timeline.date)
+                        }
+                    } else {
+                        windowRows(snapshot, now: timeline.date)
                     }
                     if case .message(let text) = model.problem {
                         Text(text)
@@ -166,6 +158,31 @@ struct PopoverView: View {
                 ProgressView().controlSize(.small)
                 Text("Checking usage…").foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder private func windowRows(_ snapshot: UsageSnapshot, now: Date) -> some View {
+        UsageRow(
+            title: "Current Session",
+            window: snapshot.fiveHour,
+            kind: .fiveHour,
+            now: now,
+            emptyText: "No active session",
+            cost: showAPIEquivalent ? model.sessionCost : nil
+        )
+        UsageRow(
+            title: "This Week",
+            window: snapshot.sevenDay,
+            kind: .weekly,
+            now: now,
+            emptyText: "No usage yet",
+            cost: showAPIEquivalent ? model.weeklyCost : nil
+        )
+        if let opus = snapshot.sevenDayOpus {
+            UsageRow(title: "Opus This Week", window: opus, kind: .weekly, now: now, emptyText: "", compact: true)
+        }
+        if let sonnet = snapshot.sevenDaySonnet {
+            UsageRow(title: "Sonnet This Week", window: sonnet, kind: .weekly, now: now, emptyText: "", compact: true)
         }
     }
 
@@ -196,6 +213,18 @@ struct PopoverView: View {
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Last Call reads the limits Codex records in ~/.codex/sessions. Send one request in Codex, and they appear here within a minute.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var noGeminiData: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Open Gemini or Antigravity to see your limits.")
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Last Call asks the Gemini app and Antigravity for their quota while either is open. Numbers appear here within 2 minutes.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -321,6 +350,25 @@ private struct UsageRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .help("Estimated from Claude Code transcripts on this Mac at API list prices. Doesn’t include claude.ai or other devices.")
+            }
+        }
+    }
+}
+
+/// One Gemini model group: its name, then its 5-hour and weekly rows.
+private struct GroupRows: View {
+    let group: UsageGroup
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(group.name)
+                .font(.headline)
+            if group.fiveHour != nil || group.sevenDay == nil {
+                UsageRow(title: "Current Session", window: group.fiveHour, kind: .fiveHour, now: now, emptyText: "No active session", compact: true)
+            }
+            if group.sevenDay != nil {
+                UsageRow(title: "This Week", window: group.sevenDay, kind: .weekly, now: now, emptyText: "No usage yet", compact: true)
             }
         }
     }
