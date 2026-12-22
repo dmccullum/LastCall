@@ -64,6 +64,8 @@ public enum APIPricing {
     // Fetched: 2026-11-03.
     // Columns: input / 5m cache write / 1h cache write / cache read / output, USD per million tokens.
     public static let table: [ModelPrice] = [
+        entry("claude-fable-5-2", Rates(8, 10, 16, 0.2, 40), fast: Rates(16, 20, 32, 0.4, 80), geo: true),
+        entry("claude-mythos-5-2", Rates(8, 10, 16, 0.2, 40), fast: Rates(16, 20, 32, 0.4, 80), geo: true),
         entry("claude-fable-5-1", Rates(10, 12.5, 20, 0.25, 50), geo: true),
         entry("claude-mythos-5-1", Rates(10, 12.5, 20, 0.25, 50), geo: true),
         entry("claude-fable-5", Rates(10, 12.5, 20, 1, 50), geo: true),

@@ -66,6 +66,7 @@ private func close(_ a: Double?, _ b: Double) -> Bool {
         #expect(APIPricing.price(for: "claude-sonnet-5-5")?.prefix == "claude-sonnet-5-5")
         #expect(APIPricing.price(for: "claude-sonnet-5")?.prefix == "claude-sonnet-5")
         #expect(APIPricing.price(for: "claude-fable-5-1")?.prefix == "claude-fable-5-1")
+        #expect(APIPricing.price(for: "claude-fable-5-2")?.prefix == "claude-fable-5-2")
     }
 
     @Test func unknownModelsHaveNoPrice() {
